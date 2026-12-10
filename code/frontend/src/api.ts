@@ -4,6 +4,7 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
 
 export type UploadStatus = 'queued' | 'duplicate' | 'rejected'
 export type PaperStatus = 'queued' | 'processing' | 'ready' | 'failed'
+export type ChatMode = 'question' | 'comparison' | 'synthesis'
 
 export interface UploadResult {
   filename: string
@@ -108,11 +109,12 @@ export async function askQuestion(
   chatId: string,
   question: string,
   paperIds: string[],
+  mode: ChatMode = 'question',
 ): Promise<ChatResponse> {
   const response = await fetch(`${API_URL}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, question, paper_ids: paperIds }),
+    body: JSON.stringify({ chat_id: chatId, question, paper_ids: paperIds, mode }),
   })
   if (!response.ok) throw new Error(await readError(response))
   return response.json()

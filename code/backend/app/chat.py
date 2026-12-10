@@ -1,6 +1,7 @@
 """LangGraph workflow for retrieving paper passages and answering chat questions."""
 
-from typing import TypedDict
+import re
+from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -14,6 +15,7 @@ class ChatState(TypedDict, total=False):
     chat_id: str
     question: str
     paper_ids: list[str]
+    mode: Literal["question", "comparison", "synthesis"]
     summary: str
     summary_embedding: list[float]
     recent_turns: list[dict]
@@ -34,15 +36,22 @@ def _load_conversation(state: ChatState) -> dict:
 
 
 def _embed_question(state: ChatState) -> dict:
+    if state.get("mode", "question") != "question":
+        return {"query_embedding": []}
     return {"query_embedding": gemini_service.embed_query(state["question"])}
 
 
 def _retrieve_chunks(state: ChatState) -> dict:
-    results = database.search_chunks(
-        state["query_embedding"],
-        state["paper_ids"],
-        limit=RETRIEVAL_LIMIT,
-    )
+    mode = state.get("mode", "question")
+    if mode == "question":
+        results = database.search_chunks(
+            state["query_embedding"],
+            state["paper_ids"],
+            limit=RETRIEVAL_LIMIT,
+        )
+    else:
+        results = database.get_paper_chunks(state["paper_ids"])
+
     chunks = []
     sources = []
     for index, result in enumerate(results, start=1):
@@ -58,20 +67,33 @@ def _retrieve_chunks(state: ChatState) -> dict:
             "page_end": metadata.get("page_end"),
             "section": metadata.get("section"),
             "chunk_type": metadata.get("chunk_type", "text"),
-            "similarity": float(chunk["similarity"]),
+            "similarity": float(chunk.get("similarity", 0.0)),
         })
     return {"retrieved_chunks": chunks, "sources": sources}
 
 
 def _generate_answer(state: ChatState) -> dict:
-    return {
-        "answer": gemini_service.answer_question(
+    mode = state.get("mode", "question")
+    if mode == "question":
+        answer = gemini_service.answer_question(
             state["question"],
             state["summary"],
             state["recent_turns"],
             state["retrieved_chunks"],
         )
-    }
+    else:
+        answer = gemini_service.analyze_collection(
+            mode,
+            state["question"],
+            state["retrieved_chunks"],
+        )
+
+    cited_labels = set(re.findall(r"\[(S\d+)\]", answer))
+    cited_sources = [
+        source for source in state["sources"]
+        if source["label"] in cited_labels
+    ]
+    return {"answer": answer, "sources": cited_sources}
 
 
 def _update_memory(state: ChatState) -> dict:

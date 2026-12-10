@@ -48,6 +48,32 @@ class _Connection:
         return _Cursor(self)
 
 
+class _ReadResult:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchall(self):
+        return self.rows
+
+
+class _ReadConnection:
+    def __init__(self, rows):
+        self.rows = rows
+        self.query = None
+        self.params = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def execute(self, query, params):
+        self.query = query
+        self.params = params
+        return _ReadResult(self.rows)
+
+
 def test_save_paper_content_stores_text_and_source_in_chunk_metadata(monkeypatch):
     connection = _Connection()
     monkeypatch.setattr(database, "get_connection", lambda: connection)
@@ -75,6 +101,20 @@ def test_save_paper_content_stores_text_and_source_in_chunk_metadata(monkeypatch
         "content": "Evidence text",
         "ocr": True,
     }
+
+
+def test_get_paper_chunks_returns_all_chunks_for_selected_papers(monkeypatch):
+    rows = [
+        {"id": 1, "metadata": {"paper_id": "paper-1"}},
+        {"id": 2, "metadata": {"paper_id": "paper-2"}},
+    ]
+    connection = _ReadConnection(rows)
+    monkeypatch.setattr(database, "get_connection", lambda: connection)
+
+    assert database.get_paper_chunks(["paper-1", "paper-2"]) == rows
+    assert "metadata->>'paper_id' = ANY(%s)" in connection.query
+    assert "LIMIT" not in connection.query.upper()
+    assert connection.params == (["paper-1", "paper-2"],)
 
 
 def test_save_paper_content_rejects_missing_embeddings():

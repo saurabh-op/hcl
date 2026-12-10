@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent, FormEvent } from 'react'
 import { askQuestion, clearPendingPapers, getChat, getHealth, listPapers, uploadFiles } from './api'
-import type { ChatSource, ChatTurn, Health, Paper, UploadResult } from './api'
+import type { ChatMode, ChatSource, ChatTurn, Health, Paper, UploadResult } from './api'
 import './App.css'
 
 // Must match SUPPORTED_EXTENSIONS in backend/app/file_validation.py
@@ -97,6 +97,9 @@ function App() {
   }, [chatId])
 
   const readyPapers = papers.filter((paper) => paper.status === 'ready')
+  const readyPaperIds = readyPapers.map((paper) => paper.id)
+  const checkedReadyPaperIds = selectedPaperIds.filter((paperId) => readyPaperIds.includes(paperId))
+  const chatPaperIds = checkedReadyPaperIds.length > 0 ? checkedReadyPaperIds : readyPaperIds
   useEffect(() => {
     if (isChatLoading) return
     const readyIds = new Set(papers.filter((paper) => paper.status === 'ready').map((paper) => paper.id))
@@ -191,18 +194,17 @@ function App() {
     }
   }
 
-  async function handleAsk(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const prompt = question.trim()
-    const readyPaperIds = readyPapers.map((paper) => paper.id)
-    const selectedReadyPaperIds = selectedPaperIds.filter((paperId) => readyPaperIds.includes(paperId))
-    const paperIds = selectedReadyPaperIds.length > 0 ? selectedReadyPaperIds : readyPaperIds
-    if (!prompt || paperIds.length === 0 || isAsking) return
+  async function sendChat(prompt: string, mode: ChatMode) {
+    if (!prompt || chatPaperIds.length === 0 || isAsking) return
+    if (mode === 'comparison' && chatPaperIds.length < 2) {
+      setErrorMessage('Select at least two ready papers to compare.')
+      return
+    }
 
     setIsAsking(true)
     setErrorMessage('')
     try {
-      const response = await askQuestion(chatId, prompt, paperIds)
+      const response = await askQuestion(chatId, prompt, chatPaperIds, mode)
       setChatTurns(response.turns)
       setQuestion('')
     } catch (error) {
@@ -210,6 +212,20 @@ function App() {
     } finally {
       setIsAsking(false)
     }
+  }
+
+  async function handleAsk(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await sendChat(question.trim(), 'question')
+  }
+
+  async function handleCollectionAnalysis(mode: 'comparison' | 'synthesis') {
+    const prompt = question.trim() || (
+      mode === 'comparison'
+        ? 'Compare the selected papers across their reported research dimensions.'
+        : 'Synthesize the selected research-paper collection.'
+    )
+    await sendChat(prompt, mode)
   }
 
   function startNewChat() {
@@ -359,6 +375,27 @@ function App() {
                 {isAsking ? 'Thinking…' : 'Ask'}
               </button>
             </form>
+            <p className="hint">
+              Comparison and synthesis analyze all chunks in the selected papers and may take longer.
+            </p>
+            <div className="card-actions">
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => handleCollectionAnalysis('comparison')}
+                disabled={isAsking || chatPaperIds.length < 2}
+              >
+                Compare selected papers
+              </button>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => handleCollectionAnalysis('synthesis')}
+                disabled={isAsking || chatPaperIds.length === 0}
+              >
+                Synthesize selected collection
+              </button>
+            </div>
           </>
         )}
         {isChatLoading ? (

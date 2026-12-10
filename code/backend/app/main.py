@@ -5,6 +5,7 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import psycopg
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
@@ -27,6 +28,7 @@ class ChatRequest(BaseModel):
     chat_id: str = Field(min_length=1, max_length=128)
     question: str = Field(min_length=1, max_length=4000)
     paper_ids: list[str] = Field(min_length=1)
+    mode: Literal["question", "comparison", "synthesis"] = "question"
 
 
 @asynccontextmanager
@@ -161,6 +163,8 @@ def ask_question(request: ChatRequest):
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     paper_ids = sorted(set(request.paper_ids))
+    if request.mode == "comparison" and len(paper_ids) < 2:
+        raise HTTPException(status_code=400, detail="Select at least two papers to compare.")
     try:
         ready_paper_ids = set(database.get_ready_paper_ids(paper_ids))
     except psycopg.Error as error:
@@ -174,6 +178,7 @@ def ask_question(request: ChatRequest):
             "chat_id": request.chat_id,
             "question": question,
             "paper_ids": paper_ids,
+            "mode": request.mode,
         })
     except gemini_service.GeminiConfigError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error

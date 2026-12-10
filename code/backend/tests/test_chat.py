@@ -80,6 +80,65 @@ def test_chat_graph_retrieves_answers_and_saves_five_turn_memory(monkeypatch):
     assert saved["paper_ids"] == ["paper-1"]
 
 
+def test_comparison_mode_uses_all_selected_paper_chunks(monkeypatch):
+    chunks = [
+        {
+            "id": index,
+            "metadata": {
+                "paper_id": f"paper-{index}",
+                "filename": f"paper-{index}.pdf",
+                "content": f"Evidence {index}",
+                "page_start": index,
+                "page_end": index,
+            },
+        }
+        for index in (1, 2)
+    ]
+    analyzed = {}
+    saved = {}
+    monkeypatch.setattr(database, "get_conversation", lambda _chat_id: {
+        "summary": "",
+        "recent_turns": [],
+        "selected_paper_ids": ["paper-1", "paper-2"],
+    })
+    monkeypatch.setattr(
+        gemini_service,
+        "embed_query",
+        lambda _question: pytest.fail("Analysis mode should not embed a retrieval query"),
+    )
+    monkeypatch.setattr(database, "search_chunks", lambda *_args, **_kwargs: pytest.fail(
+        "Analysis mode should load every chunk instead of top-k retrieval"
+    ))
+    monkeypatch.setattr(database, "get_paper_chunks", lambda paper_ids: chunks if paper_ids == [
+        "paper-1", "paper-2"
+    ] else [])
+    monkeypatch.setattr(
+        gemini_service,
+        "analyze_collection",
+        lambda mode, question, retrieved: analyzed.update(
+            mode=mode, question=question, chunks=retrieved
+        ) or "Comparison [S1] [S2]",
+    )
+    monkeypatch.setattr(gemini_service, "summarize_conversation", lambda *_args: "Summary")
+    monkeypatch.setattr(gemini_service, "embed_documents", lambda _texts: [[0.2] * 768])
+    monkeypatch.setattr(database, "save_conversation", lambda *args: saved.update(
+        recent_turns=args[3], paper_ids=args[4]
+    ))
+
+    result = chat.chat_graph.invoke({
+        "chat_id": "chat-compare",
+        "question": "Compare the methods.",
+        "paper_ids": ["paper-1", "paper-2"],
+        "mode": "comparison",
+    })
+
+    assert analyzed["mode"] == "comparison"
+    assert analyzed["question"] == "Compare the methods."
+    assert [chunk["label"] for chunk in analyzed["chunks"]] == ["S1", "S2"]
+    assert [source["label"] for source in result["sources"]] == ["S1", "S2"]
+    assert saved["paper_ids"] == ["paper-1", "paper-2"]
+
+
 def test_chat_graph_drops_memory_when_paper_scope_changes(monkeypatch):
     monkeypatch.setattr(database, "get_conversation", lambda _chat_id: {
         "summary": "Summary about another paper",
@@ -138,6 +197,35 @@ def test_answer_question_returns_no_reference_without_calling_gemini(monkeypatch
     assert gemini_service.answer_question("Question", "", [], []) == "No reference."
 
 
+def test_analyze_collection_batches_every_chunk_and_cites_papers(monkeypatch):
+    prompts = []
+    monkeypatch.setattr(
+        gemini_service,
+        "_generate_text",
+        lambda prompt: prompts.append(prompt) or f"Evidence summary {len(prompts)} [S1]",
+    )
+    chunks = [
+        {
+            "id": index,
+            "label": f"S{index}",
+            "metadata": {
+                "paper_id": "paper-a" if index < 10 else "paper-b",
+                "filename": "paper-a.pdf" if index < 10 else "paper-b.pdf",
+                "content": f"Paper evidence {index}",
+            },
+        }
+        for index in range(1, 11)
+    ]
+
+    answer = gemini_service.analyze_collection("comparison", "Compare methods.", chunks)
+
+    assert answer == "Evidence summary 5 [S1]"
+    all_prompts = "\n".join(prompts)
+    assert all(f"[S{index}]" in all_prompts for index in range(1, 11))
+    assert "paper-a.pdf" in all_prompts and "paper-b.pdf" in all_prompts
+    assert "Compare the selected papers across objectives" in prompts[-1]
+
+
 def test_generate_text_uses_configured_chat_model(monkeypatch):
     calls = {}
 
@@ -187,3 +275,18 @@ def test_chat_endpoint_rejects_papers_still_processing(monkeypatch):
         ))
 
     assert error.value.status_code == 400
+
+
+def test_chat_endpoint_requires_two_papers_for_comparison(monkeypatch):
+    monkeypatch.setattr(main, "database_ready", True)
+
+    with pytest.raises(HTTPException) as error:
+        main.ask_question(main.ChatRequest(
+            chat_id="chat-1",
+            question="Compare them.",
+            paper_ids=["paper-1"],
+            mode="comparison",
+        ))
+
+    assert error.value.status_code == 400
+    assert "at least two papers" in error.value.detail

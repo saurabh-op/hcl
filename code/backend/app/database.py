@@ -204,6 +204,19 @@ def search_chunks(query_embedding: list[float], paper_ids: list[str], limit: int
         ).fetchall()
 
 
+def get_paper_chunks(paper_ids: list[str]) -> list[dict]:
+    """Return every stored chunk for the selected papers in insertion order."""
+    if not paper_ids:
+        return []
+    with get_connection() as connection:
+        return connection.execute(
+            """SELECT id, metadata FROM chunks
+               WHERE metadata->>'paper_id' = ANY(%s)
+               ORDER BY metadata->>'paper_id', id""",
+            (paper_ids,),
+        ).fetchall()
+
+
 def get_conversation(chat_id: str) -> dict | None:
     with get_connection() as connection:
         return connection.execute(
