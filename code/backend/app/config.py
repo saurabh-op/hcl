@@ -46,6 +46,11 @@ MAX_FIGURES_PER_PAPER = 40
 FIGURE_RENDER_DPI = 200
 
 # Frontend origins allowed to call the API
-CORS_ORIGINS = os.getenv(
-    "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
-).split(",")
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,https://hcl1-jade.vercel.app",
+    ).split(",")
+    if origin.strip()
+]
