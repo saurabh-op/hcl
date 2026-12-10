@@ -39,3 +39,14 @@
 - Note: pymupdf 2.2 also installs pymupdf-layout, pymupdf4llm and onnxruntime as its own dependencies.
 
 **Status:** Completed
+
+### [01:24 PM] – Document problem and approach
+
+**Files Modified/Created:**
+- `APPROACH.md` – Created shared design summary (problem, stack, architecture, ingestion, retrieval, chat memory, security, evaluation, API, team split).
+
+**Changes Made:**
+- Recorded the agreed design decisions so teammates and their coding agents share the same context.
+- No code or dependency changes.
+
+**Status:** Completed
