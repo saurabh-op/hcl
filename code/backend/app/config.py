@@ -16,13 +16,16 @@ DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 # Model names are configurable because Gemini model names change over time
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
-GEMINI_VISION_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-flash-latest")
+GEMINI_VISION_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.6-flash")
+GEMINI_CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.6-flash")
 
 # Must match the VECTOR(...) size of the chunks table
 EMBEDDING_DIMENSIONS = 768
 
 # Uploaded files are kept on disk for later page rendering / figure cropping
 UPLOAD_DIR = BACKEND_DIR / "data" / "uploads"
+# Cropped figure images, one sub-folder per paper
+FIGURE_DIR = BACKEND_DIR / "data" / "figures"
 
 # Upload limits
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "25"))
@@ -35,6 +38,12 @@ CHUNK_OVERLAP_WORDS = 90
 
 # A PDF page with fewer extracted characters than this is treated as scanned and sent to OCR
 OCR_MIN_CHARS_PER_PAGE = 50
+
+# Figures: regions smaller than this (in PDF points, 72 = 1 inch) are icons/logos and skipped.
+# The per-paper cap protects the Gemini free-tier quota (one vision call per figure).
+MIN_FIGURE_SIZE_PT = 60
+MAX_FIGURES_PER_PAPER = 40
+FIGURE_RENDER_DPI = 200
 
 # Frontend origins allowed to call the API
 CORS_ORIGINS = os.getenv(

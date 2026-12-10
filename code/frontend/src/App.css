@@ -35,6 +35,13 @@
   align-items: center;
 }
 
+.card-actions,
+.upload-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .drop-zone {
   border: 2px dashed var(--border);
   border-radius: 8px;
@@ -48,6 +55,75 @@
 .drop-zone.dragging {
   border-color: var(--accent-border);
   background: var(--accent-bg);
+}
+
+.question-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  resize: vertical;
+}
+
+.question-input:focus {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.paper-picker {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.paper-picker label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 15px;
+}
+
+.chat-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.chat-history {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.chat-answer {
+  white-space: pre-wrap;
+}
+
+.chat-sources {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
 }
 
 .hint,
@@ -106,6 +182,15 @@
   border: 1px solid #e5484d;
   background: rgba(229, 72, 77, 0.1);
   color: #e5484d;
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.success-banner {
+  border: 1px solid rgba(48, 164, 108, 0.5);
+  background: rgba(48, 164, 108, 0.1);
+  color: #18794e;
   border-radius: 6px;
   padding: 10px 14px;
   font-size: 15px;
