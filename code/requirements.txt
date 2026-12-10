@@ -8,6 +8,7 @@ python-dotenv==1.2.4        # load GEMINI_API_KEY / DATABASE_URL from .env
 
 # PDF processing: text blocks with layout, page rendering, figure crops, table detection
 pymupdf==2.2
+pymupdf4llm==2.2            # layout-aware markdown per page (multi-column order, headings, tables)
 
 # LLM, vision and embeddings (Gemini)
 google-genai==3.9.0

@@ -1,0 +1,10 @@
+frontennd : 
+
+cd e:\hcl\code\frontend
+npm run dev
+
+backend : 
+
+cd e:\hcl\code\backend
+e:\hcl\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload

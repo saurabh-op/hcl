@@ -23,6 +23,9 @@ node_modules/
 dist/
 build/
 
+# Uploaded papers and generated files (backend runtime data)
+code/backend/data/
+
 # Logs and OS files
 *.log
 .DS_Store

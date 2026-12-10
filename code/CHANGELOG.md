@@ -50,3 +50,33 @@
 - No code or dependency changes.
 
 **Status:** Completed
+
+### [01:59 PM] – Multi-file upload, chunking and embedding pipeline (frontend + backend)
+
+**Files Modified/Created:**
+- `backend/app/__init__.py` – Created (package marker).
+- `backend/app/config.py` – Created: loads `GEMINI_API_KEY`, `DATABASE_URL`, model names and limits from `backend/.env`.
+- `backend/app/file_validation.py` – Created: allowed types (PDF, PNG, JPG, TXT, MD), magic-byte check, size limit.
+- `backend/app/gemini_service.py` – Created: Gemini embeddings (768 dims, batched, document/query task types) and Gemini OCR, with retry/backoff on 429 and 5xx.
+- `backend/app/extraction.py` – Created: per-page markdown via pymupdf4llm (multi-column order, headings, tables); near-empty PDF pages and images go to Gemini OCR.
+- `backend/app/chunking.py` – Created: section-aware chunker (~600 words, 90-word overlap, never crosses a heading, keeps table line breaks, records page range and OCR flag).
+- `backend/app/database.py` – Created: auto-creates `papers` and `chunks` tables (pgvector HNSW + full-text GIN indexes); stores chunks and embeddings.
+- `backend/app/ingestion.py` – Created: background pipeline extract → chunk → embed → store, with status `queued/processing/ready/failed`.
+- `backend/app/main.py` – Created: FastAPI app with CORS, `GET /health`, `POST /papers` (multi-file upload), `GET /papers`.
+- `backend/tests/test_ingestion.py` – Created: 12 tests for validation, extraction, chunking and pipeline wiring.
+- `backend/.env.example` – Created: template for required environment variables.
+- `frontend/src/api.ts` – Created: typed API client using `VITE_API_URL`.
+- `frontend/src/App.tsx` – Replaced Vite template with upload page (drag-and-drop, multi-file list, per-file results, papers table with status polling).
+- `frontend/src/App.css` – Replaced template styles with upload page styles.
+- `frontend/.env.example` – Created: template for `VITE_API_URL`.
+- `requirements.txt` – Added `pymupdf4llm==2.2` (now imported directly; was already installed as a pymupdf dependency).
+- `../.gitignore` (repo root) – Added `code/backend/data/` so uploaded files are not committed.
+
+**Changes Made:**
+- Users can upload several files of different types at once; each file is validated, de-duplicated by SHA-256 hash and queued separately.
+- Duplicate uploads return the existing paper; re-uploading a previously failed file retries it.
+- Papers left unfinished by a server restart are marked failed at startup.
+- User-facing errors are generic; details go to the server log only.
+- Local `backend/.env` and `frontend/.env.local` created with placeholders (both git-ignored).
+
+**Status:** Pending Testing (unit tests pass; end-to-end with a real Gemini key and Postgres database not yet run)

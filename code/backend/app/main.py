@@ -1,0 +1,123 @@
+"""ResearchIQ API: upload files and run chunking + embedding in the background."""
+
+import hashlib
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import psycopg
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import config, database
+from app.file_validation import FileValidationError, validate_upload
+from app.ingestion import ingest_file
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
+
+# Set at startup; upload endpoints refuse requests when the database is unavailable
+database_ready = False
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global database_ready
+    config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        database.init_schema()
+        database.mark_interrupted_papers_failed()
+        database_ready = True
+    except database.DatabaseConfigError as error:
+        logger.error("%s; upload endpoints are disabled", error)
+    except Exception:
+        logger.exception("Database setup failed; check DATABASE_URL in backend/.env")
+    if not config.GEMINI_API_KEY:
+        logger.warning("GEMINI_API_KEY is not set; ingestion will fail until it is added to backend/.env")
+    yield
+
+
+app = FastAPI(title="ResearchIQ API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+def _require_database() -> None:
+    if not database_ready:
+        raise HTTPException(status_code=503, detail="Database is not available. Check the server configuration.")
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "database": "ready" if database_ready else "unavailable",
+        "gemini_key_configured": bool(config.GEMINI_API_KEY),
+    }
+
+
+@app.post("/papers")
+def upload_papers(background_tasks: BackgroundTasks, files: list[UploadFile] = File(...)):
+    """Accept several files at once. Each one is validated separately and, if valid,
+    queued for chunking + embedding. Returns a result per file.
+    (A plain `def` endpoint runs in a worker thread, so blocking DB calls are fine here.)"""
+    _require_database()
+    if len(files) > config.MAX_FILES_PER_UPLOAD:
+        raise HTTPException(status_code=400, detail=f"At most {config.MAX_FILES_PER_UPLOAD} files per upload.")
+
+    # Read one byte past the limit so oversized files are detected without loading them fully
+    read_limit = config.MAX_FILE_SIZE_MB * 1024 * 1024 + 1
+    results = []
+    for upload in files:
+        filename = (upload.filename or "unnamed")[:255]
+        content = upload.file.read(read_limit)
+        results.append(_accept_file(filename, content, background_tasks))
+    return {"results": results}
+
+
+def _accept_file(filename: str, content: bytes, background_tasks: BackgroundTasks) -> dict:
+    """Validate, de-duplicate, store and queue one file."""
+    try:
+        file_type = validate_upload(filename, content)
+    except FileValidationError as error:
+        return {"filename": filename, "status": "rejected", "message": str(error)}
+
+    file_hash = hashlib.sha256(content).hexdigest()
+    existing = database.find_paper_by_hash(file_hash)
+    if existing:
+        # A file that failed before is retried; anything else is a duplicate
+        if existing["status"] == "failed":
+            database.update_paper_status(existing["id"], "queued")
+            background_tasks.add_task(ingest_file, existing["id"], existing["stored_path"], existing["file_type"])
+            return {"filename": filename, "status": "queued", "paper_id": existing["id"],
+                    "message": "Previously failed; retrying."}
+        return {"filename": filename, "status": "duplicate", "paper_id": existing["id"],
+                "message": "This file was already uploaded."}
+
+    # Stored under a random name so user-supplied filenames never touch the file system
+    paper_id = str(uuid.uuid4())
+    stored_path = config.UPLOAD_DIR / f"{paper_id}{Path(filename).suffix.lower()}"
+    stored_path.write_bytes(content)
+
+    try:
+        database.create_paper(paper_id, filename, file_type, file_hash, str(stored_path))
+    except psycopg.errors.UniqueViolation:
+        # Same file appeared twice in one upload
+        stored_path.unlink(missing_ok=True)
+        return {"filename": filename, "status": "duplicate", "message": "This file was already uploaded."}
+
+    background_tasks.add_task(ingest_file, paper_id, str(stored_path), file_type)
+    return {"filename": filename, "status": "queued", "paper_id": paper_id}
+
+
+@app.get("/papers")
+def get_papers():
+    """List uploaded papers with their processing status."""
+    _require_database()
+    return {"papers": database.list_papers()}
